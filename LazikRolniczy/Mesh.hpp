@@ -5,12 +5,42 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <fstream>
+#include <iostream>
 
 struct Vertex {
     glm::vec3 position{ 0.0f };
     glm::vec3 normal{ 0.0f, 1.0f, 0.0f };
     glm::vec2 texCoords{ 0.0f };
 };
+
+inline GLuint loadBMP(const std::string& path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file.is_open()) return 0;
+
+    unsigned char header[54];
+    file.read(reinterpret_cast<char*>(header), 54);
+    int dataPos = *reinterpret_cast<int*>(&header[10]);
+    int width = *reinterpret_cast<int*>(&header[18]);
+    int height = *reinterpret_cast<int*>(&header[22]);
+    if (dataPos == 0) dataPos = 54;
+
+    int rowSize = (width * 3 + 3) & ~3;
+    std::vector<unsigned char> data(rowSize * height);
+    file.seekg(dataPos);
+    file.read(reinterpret_cast<char*>(data.data()), data.size());
+
+    GLuint texID;
+    glGenTextures(1, &texID);
+    glBindTexture(GL_TEXTURE_2D, texID);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, GL_BGR, GL_UNSIGNED_BYTE, data.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    return texID;
+}
 
 class Mesh {
 public:
@@ -19,103 +49,51 @@ public:
     glm::vec3 pivot{ 0.0f };
     glm::vec3 localRotation{ 0.0f };
     glm::vec3 color{ 0.75f, 0.78f, 0.80f };
+    GLuint texture = 0;
 
     Mesh(const std::string& meshName, std::vector<Vertex> verts)
         : name(meshName), vertices(std::move(verts)) {
-        calculatePivotAndCenter();
-        setupMesh();
-    }
-
-    ~Mesh() {
-        if (VAO != 0) glDeleteVertexArrays(1, &VAO);
-        if (VBO != 0) glDeleteBuffers(1, &VBO);
-    }
-
-    // Obsługa przenoszenia (zapobiega usunięciu VAO przy relokacji wektora)
-    Mesh(Mesh&& other) noexcept
-        : name(std::move(other.name)),
-        vertices(std::move(other.vertices)),
-        pivot(other.pivot),
-        localRotation(other.localRotation),
-        color(other.color),
-        VAO(other.VAO),
-        VBO(other.VBO) {
-        other.VAO = 0;
-        other.VBO = 0;
-    }
-
-    Mesh& operator=(Mesh&& other) noexcept {
-        if (this != &other) {
-            if (VAO != 0) glDeleteVertexArrays(1, &VAO);
-            if (VBO != 0) glDeleteBuffers(1, &VBO);
-            name = std::move(other.name);
-            vertices = std::move(other.vertices);
-            pivot = other.pivot;
-            localRotation = other.localRotation;
-            color = other.color;
-            VAO = other.VAO;
-            VBO = other.VBO;
-            other.VAO = 0;
-            other.VBO = 0;
-        }
-        return *this;
-    }
-
-    Mesh(const Mesh&) = delete;
-    Mesh& operator=(const Mesh&) = delete;
-
-    void draw(GLuint modelLoc, GLuint colorLoc, const glm::mat4& parentTransform) const {
         if (vertices.empty()) return;
 
-        glm::mat4 localModel = glm::translate(glm::mat4(1.0f), pivot);
-        localModel = glm::rotate(localModel, glm::radians(localRotation.x), glm::vec3(1, 0, 0));
-        localModel = glm::rotate(localModel, glm::radians(localRotation.y), glm::vec3(0, 1, 0));
-        localModel = glm::rotate(localModel, glm::radians(localRotation.z), glm::vec3(0, 0, 1));
-
-        glm::mat4 finalModel = parentTransform * localModel;
-        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, &finalModel[0][0]);
-        glUniform3fv(colorLoc, 1, &color[0]);
-
-        glBindVertexArray(VAO);
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
-        glBindVertexArray(0);
-    }
-
-private:
-    GLuint VAO = 0;
-    GLuint VBO = 0;
-
-    void calculatePivotAndCenter() {
-        if (vertices.empty()) return;
-        glm::vec3 minB = vertices[0].position;
-        glm::vec3 maxB = vertices[0].position;
+        glm::vec3 minB = vertices[0].position, maxB = vertices[0].position;
         for (const auto& v : vertices) {
             minB = glm::min(minB, v.position);
             maxB = glm::max(maxB, v.position);
         }
         pivot = (minB + maxB) * 0.5f;
-        for (auto& v : vertices) {
-            v.position -= pivot;
-        }
-    }
+        for (auto& v : vertices) v.position -= pivot;
 
-    void setupMesh() {
         glGenVertexArrays(1, &VAO);
         glGenBuffers(1, &VBO);
-
         glBindVertexArray(VAO);
         glBindBuffer(GL_ARRAY_BUFFER, VBO);
         glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);
 
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, position));
-
         glEnableVertexAttribArray(1);
         glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, normal));
-
         glEnableVertexAttribArray(2);
         glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, texCoords));
-
         glBindVertexArray(0);
     }
+
+    void draw(GLuint modelLoc, GLuint colorLoc, GLuint useTexLoc, const glm::mat4& parent) const {
+        if (vertices.empty()) return;
+
+        glm::mat4 model = glm::translate(parent, pivot);
+        model = glm::rotate(model, glm::radians(localRotation.y), glm::vec3(0, 1, 0));
+        model = glm::rotate(model, glm::radians(localRotation.z), glm::vec3(0, 0, 1));
+
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, &model[0][0]);
+        glUniform3fv(colorLoc, 1, &color[0]);
+        glUniform1i(useTexLoc, texture != 0 ? 1 : 0);
+        if (texture != 0) glBindTexture(GL_TEXTURE_2D, texture);
+
+        glBindVertexArray(VAO);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+    }
+
+private:
+    GLuint VAO = 0, VBO = 0;
 };

@@ -2,104 +2,69 @@
 #include "Mesh.hpp"
 #include <fstream>
 #include <sstream>
-#include <iostream>
 
 class ObjLoader {
 public:
     static std::vector<Mesh> load(const std::string& filepath) {
         std::vector<Mesh> meshes;
-        std::vector<glm::vec3> tempPos;
-        std::vector<glm::vec3> tempNorm;
-        std::vector<glm::vec2> tempUV;
-
-        std::string currentName = "Bryla_0";
-        std::vector<Vertex> currentVertices;
+        std::vector<glm::vec3> pos, norm;
+        std::vector<glm::vec2> uv;
+        std::string name = "Bryla_0", line;
+        std::vector<Vertex> verts;
 
         std::ifstream file(filepath);
-        if (!file.is_open()) {
-            std::cerr << "[BLAD] Nie znaleziono pliku: " << filepath << "\n";
-            return meshes;
-        }
+        if (!file.is_open()) return meshes;
 
-        std::string line;
         while (std::getline(file, line)) {
             std::istringstream iss(line);
             std::string prefix;
             iss >> prefix;
 
             if (prefix == "o" || prefix == "g") {
-                if (!currentVertices.empty()) {
-                    meshes.emplace_back(currentName, std::move(currentVertices));
-                    currentVertices.clear();
+                if (!verts.empty()) {
+                    meshes.emplace_back(name, std::move(verts));
+                    verts.clear();
                 }
-                std::getline(iss >> std::ws, currentName);
+                std::getline(iss >> std::ws, name);
             }
             else if (prefix == "v") {
-                glm::vec3 p;
-                iss >> p.x >> p.y >> p.z;
-                tempPos.push_back(p);
+                glm::vec3 p; iss >> p.x >> p.y >> p.z; pos.push_back(p);
             }
             else if (prefix == "vn") {
-                glm::vec3 n;
-                iss >> n.x >> n.y >> n.z;
-                tempNorm.push_back(n);
+                glm::vec3 n; iss >> n.x >> n.y >> n.z; norm.push_back(n);
             }
             else if (prefix == "vt") {
-                glm::vec2 uv;
-                iss >> uv.x >> uv.y;
-                tempUV.push_back(uv);
+                glm::vec2 t; iss >> t.x >> t.y; uv.push_back(t);
             }
             else if (prefix == "f") {
-                std::vector<Vertex> faceVerts;
-                std::string token;
-                while (iss >> token) {
-                    faceVerts.push_back(parseFaceVertex(token, tempPos, tempNorm, tempUV));
-                }
-                // Triangulacja wachlarzowa (gwarantuje same trójkąty)
-                for (size_t i = 1; i + 1 < faceVerts.size(); ++i) {
-                    currentVertices.push_back(faceVerts[0]);
-                    currentVertices.push_back(faceVerts[i]);
-                    currentVertices.push_back(faceVerts[i + 1]);
+                std::vector<Vertex> face;
+                std::string tok;
+                while (iss >> tok) face.push_back(parseVertex(tok, pos, norm, uv));
+                for (size_t i = 1; i + 1 < face.size(); ++i) {
+                    verts.push_back(face[0]);
+                    verts.push_back(face[i]);
+                    verts.push_back(face[i + 1]);
                 }
             }
         }
-
-        if (!currentVertices.empty()) {
-            meshes.emplace_back(currentName, std::move(currentVertices));
-        }
-
-        std::cout << "[OK] Zaimportowano bryl elementarnych: " << meshes.size() << "\n";
-        for (size_t i = 0; i < meshes.size(); ++i) {
-            std::cout << "  " << (i + 1) << ". " << meshes[i].name
-                << " (" << meshes[i].vertices.size() / 3 << " trojkatow)\n";
-        }
-
+        if (!verts.empty()) meshes.emplace_back(name, std::move(verts));
         return meshes;
     }
 
 private:
-    static Vertex parseFaceVertex(const std::string& token,
-        const std::vector<glm::vec3>& pos,
-        const std::vector<glm::vec3>& norm,
-        const std::vector<glm::vec2>& uv) {
+    static Vertex parseVertex(const std::string& tok, const std::vector<glm::vec3>& pos,
+        const std::vector<glm::vec3>& norm, const std::vector<glm::vec2>& uv) {
         Vertex v{};
-        std::stringstream ss(token);
-        std::string idxStr;
-        int indices[3] = { 0, 0, 0 };
-        int i = 0;
-
-        while (std::getline(ss, idxStr, '/') && i < 3) {
-            if (!idxStr.empty()) indices[i] = std::stoi(idxStr);
+        std::stringstream ss(tok);
+        std::string s;
+        int idx[3] = { 0, 0, 0 }, i = 0;
+        while (std::getline(ss, s, '/') && i < 3) {
+            if (!s.empty()) idx[i] = std::stoi(s);
             i++;
         }
-
-        if (indices[0] > 0 && indices[0] <= static_cast<int>(pos.size()))
-            v.position = pos[indices[0] - 1];
-        if (indices[1] > 0 && indices[1] <= static_cast<int>(uv.size()))
-            v.texCoords = uv[indices[1] - 1];
-        if (indices[2] > 0 && indices[2] <= static_cast<int>(norm.size()))
-            v.normal = norm[indices[2] - 1];
-
+        if (idx[0] > 0) v.position = pos[idx[0] - 1];
+        v.texCoords = (idx[1] > 0) ? uv[idx[1] - 1] : glm::vec2(v.position.x * 0.3f, v.position.z * 0.3f);
+        if (idx[2] > 0) v.normal = norm[idx[2] - 1];
         return v;
     }
 };
