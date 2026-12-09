@@ -14,34 +14,6 @@ struct Vertex {
     glm::vec2 texCoords{ 0.0f };
 };
 
-inline GLuint loadBMP(const std::string& path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file.is_open()) return 0;
-
-    unsigned char header[54];
-    file.read(reinterpret_cast<char*>(header), 54);
-    int dataPos = *reinterpret_cast<int*>(&header[10]);
-    int width = *reinterpret_cast<int*>(&header[18]);
-    int height = *reinterpret_cast<int*>(&header[22]);
-    if (dataPos == 0) dataPos = 54;
-
-    int rowSize = (width * 3 + 3) & ~3;
-    std::vector<unsigned char> data(rowSize * height);
-    file.seekg(dataPos);
-    file.read(reinterpret_cast<char*>(data.data()), data.size());
-
-    GLuint texID;
-    glGenTextures(1, &texID);
-    glBindTexture(GL_TEXTURE_2D, texID);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, GL_BGR, GL_UNSIGNED_BYTE, data.data());
-    glGenerateMipmap(GL_TEXTURE_2D);
-    return texID;
-}
-
 class Mesh {
 public:
     std::string name;
